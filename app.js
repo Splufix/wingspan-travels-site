@@ -53,9 +53,18 @@ if (form && emailInput && emailError && formStatus) {
       `Travellers: ${data.get("travellers") || "Not specified"}`,
       `Message: ${data.get("message")}`,
     ];
-    const whatsappUrl = `https://wa.me/2348058706268?text=${encodeURIComponent(lines.join("\n"))}`;
-    formStatus.textContent = "Your message is ready. WhatsApp will open so you can review and send it to our team.";
-    window.open(whatsappUrl, "_blank", "noopener,noreferrer");
+    const whatsappUrl = new URL("https://wa.me/2348058706268");
+    whatsappUrl.searchParams.set("text", lines.join("\n"));
+    formStatus.textContent = "WhatsApp will open with your enquiry. Review it there and tap Send to contact our team.";
+
+    // Open synchronously from the submit gesture so browsers allow the handoff.
+    // If a popup is blocked, use the current tab as a reliable fallback.
+    const whatsappWindow = window.open(whatsappUrl.href, "_blank");
+    if (whatsappWindow) {
+      whatsappWindow.opener = null;
+    } else {
+      window.location.assign(whatsappUrl.href);
+    }
   });
 }
 
@@ -64,12 +73,87 @@ document.querySelectorAll("[data-year], #year").forEach((year) => {
 });
 
 (() => {
+  const progress = document.createElement("div");
+  progress.className = "scroll-progress";
+  progress.setAttribute("aria-hidden", "true");
+  document.body.append(progress);
+
+  const backToTop = document.createElement("a");
+  backToTop.className = "back-to-top";
+  backToTop.href = document.querySelector("#top") ? "#top" : "#main";
+  backToTop.setAttribute("aria-label", "Back to top");
+  backToTop.innerHTML = '<span aria-hidden="true">↑</span>';
+  document.body.append(backToTop);
+
+  const toast = document.createElement("div");
+  toast.className = "copy-toast";
+  toast.setAttribute("role", "status");
+  toast.setAttribute("aria-live", "polite");
+  document.body.append(toast);
+
+  let ticking = false;
+  const updatePageDecorations = () => {
+    const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+    const progressAmount = scrollable > 0 ? Math.min(1, Math.max(0, window.scrollY / scrollable)) : 0;
+    progress.style.transform = `scaleX(${progressAmount})`;
+    const footer = document.querySelector(".site-footer");
+    const footerOnScreen = footer && footer.getBoundingClientRect().top < window.innerHeight;
+    backToTop.classList.toggle("is-visible", window.scrollY > 600 && !footerOnScreen);
+    ticking = false;
+  };
+  const scheduleUpdate = () => {
+    if (ticking) return;
+    ticking = true;
+    window.requestAnimationFrame(updatePageDecorations);
+  };
+  window.addEventListener("scroll", scheduleUpdate, { passive: true });
+  window.addEventListener("resize", scheduleUpdate, { passive: true });
+  updatePageDecorations();
+
+  let toastTimer;
+  const phoneLinks = document.querySelectorAll('a[href^="tel:"]');
+  if (navigator.clipboard?.writeText && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+    phoneLinks.forEach((link) => link.addEventListener("click", async (event) => {
+      event.preventDefault();
+      const phoneNumber = link.href.slice(4);
+      try {
+        await navigator.clipboard.writeText(phoneNumber);
+        toast.textContent = "Number copied";
+        toast.classList.add("is-visible");
+        window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(() => toast.classList.remove("is-visible"), 2000);
+      } catch {
+        window.location.href = link.href;
+      }
+    }));
+  }
+
+  document.querySelectorAll("img:not(.hero-image)").forEach((image) => {
+    if (image.complete) return;
+    image.classList.add("image-loading");
+    image.addEventListener("load", () => image.classList.remove("image-loading"), { once: true });
+    image.addEventListener("error", () => image.classList.remove("image-loading"), { once: true });
+  });
+})();
+
+(() => {
   const siteHeader = document.querySelector(".site-header");
-  const updateHeaderShadow = () => siteHeader?.classList.toggle("has-scrolled", window.scrollY > 8);
+  const homeHero = document.querySelector(".home-page #top");
+  const mobileEnquire = document.querySelector(".home-page .mobile-enquire");
+  const updateHeaderShadow = () => siteHeader?.classList.toggle("has-scrolled", window.scrollY > 40);
+  const updateMobileEnquire = () => {
+    if (!mobileEnquire || !homeHero) return;
+    mobileEnquire.classList.toggle("is-visible", homeHero.getBoundingClientRect().bottom <= window.innerHeight * 0.45);
+  };
   updateHeaderShadow();
+  updateMobileEnquire();
+  if (mobileEnquire && homeHero) document.documentElement.classList.add("mobile-cta-ready");
   window.addEventListener("scroll", updateHeaderShadow, { passive: true });
+  window.addEventListener("scroll", updateMobileEnquire, { passive: true });
+  window.addEventListener("resize", updateMobileEnquire, { passive: true });
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  if (!reducedMotion.matches) document.documentElement.classList.add("page-motion-ready");
   if (reducedMotion.matches || !("IntersectionObserver" in window)) return;
 
   const revealQueue = [];
@@ -77,6 +161,8 @@ document.querySelectorAll("[data-year], #year").forEach((year) => {
   let revealTimer;
   let observer;
   let serviceImageObserver;
+  let activeImageMotion;
+  const visibleImageTargets = new Set();
 
   const addSequence = (root, selectors) => {
     const elements = selectors.flatMap((selector) => [...root.querySelectorAll(selector)]);
@@ -96,6 +182,9 @@ document.querySelectorAll("[data-year], #year").forEach((year) => {
     { root: document.querySelector(".confidence-grid"), selectors: [".confidence-copy", ".confidence-steps li"] },
     { root: document.querySelector(".destination-page-grid"), selectors: [".destination-card"] },
     { root: document.querySelector(".destination-mini-grid"), selectors: [".destination-mini"] },
+    { root: document.querySelector(".destination-teaser"), selectors: [".section-heading-row", ".destination-mini"] },
+    { root: document.querySelector(".safety-list"), selectors: ["li"] },
+    { root: document.querySelector(".trust-list"), selectors: ["li"] },
     { root: document.querySelector(".about-story-grid"), selectors: [".about-image-wrap", ".about-story-copy"] },
     { root: document.querySelector(".about-trust-panel"), selectors: [".about-trust-intro", ".safety-list li"] },
     { root: document.querySelector(".process-cards"), selectors: ["li"] },
@@ -150,13 +239,24 @@ document.querySelectorAll("[data-year], #year").forEach((year) => {
       });
     }, { threshold: 0.12, rootMargin: "0px 0px -8% 0px" });
     serviceImageObserver = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => entry.target.classList.toggle("image-in-view", entry.isIntersecting));
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) visibleImageTargets.add(entry.target);
+        else visibleImageTargets.delete(entry.target);
+      });
+      if (activeImageMotion && !visibleImageTargets.has(activeImageMotion)) {
+        activeImageMotion.classList.remove("image-in-view");
+        activeImageMotion = undefined;
+      }
+      if (!activeImageMotion) {
+        activeImageMotion = visibleImageTargets.values().next().value;
+        activeImageMotion?.classList.add("image-in-view");
+      }
     }, { threshold: 0.1 });
 
     pagePlans.forEach((plan) => observer.observe(plan.root));
-    document.querySelectorAll(".service-row").forEach((row) => serviceImageObserver.observe(row));
+  document.querySelectorAll(".service-row, .service-card, .service-detail-image, .destination-card-image, .destination-mini").forEach((row) => serviceImageObserver.observe(row));
     document.documentElement.classList.add("motion-ready");
-    enqueue(heroSequence, 520);
+  enqueue(heroSequence, 100);
   } catch {
     document.documentElement.classList.remove("motion-ready");
     observer?.disconnect();
