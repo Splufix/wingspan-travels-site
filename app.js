@@ -55,16 +55,65 @@ if (form && emailInput && emailError && formStatus) {
     ];
     const whatsappUrl = new URL("https://wa.me/2348058706268");
     whatsappUrl.searchParams.set("text", lines.join("\n"));
-    formStatus.textContent = "WhatsApp will open with your enquiry. Review it there and tap Send to contact our team.";
+    const submitButton = form.querySelector('[type="submit"]');
+    let whatsappWindow = null;
 
-    // Open synchronously from the submit gesture so browsers allow the handoff.
-    // If a popup is blocked, use the current tab as a reliable fallback.
-    const whatsappWindow = window.open(whatsappUrl.href, "_blank");
-    if (whatsappWindow) {
-      whatsappWindow.opener = null;
-    } else {
-      window.location.assign(whatsappUrl.href);
+    // Reserve a tab during the user's click so the later save request won't
+    // make the WhatsApp handoff look like a blocked popup.
+    try {
+      whatsappWindow = window.open("about:blank", "_blank");
+      if (whatsappWindow) {
+        whatsappWindow.opener = null;
+        whatsappWindow.document.title = "Preparing your WhatsApp enquiry";
+        whatsappWindow.document.body.textContent = "Saving your enquiry, then opening WhatsApp…";
+      }
+    } catch {
+      whatsappWindow = null;
     }
+
+    submitButton.disabled = true;
+    formStatus.textContent = "Saving your enquiry before opening WhatsApp…";
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 12000);
+
+    fetch("/api/enquiry", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: data.get("name"),
+        email: data.get("email"),
+        phone: data.get("phone"),
+        service: data.get("service"),
+        destination: data.get("destination"),
+        travelDate: data.get("travel-date"),
+        travellers: data.get("travellers"),
+        message: data.get("message"),
+        company_website: data.get("company_website"),
+      }),
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || result.ok !== true) {
+          throw new Error(result.error || "The enquiry could not be saved.");
+        }
+        formStatus.textContent = "Your enquiry was saved. WhatsApp is ready; review the message and tap Send to contact our team.";
+        if (whatsappWindow && !whatsappWindow.closed) {
+          whatsappWindow.location.replace(whatsappUrl.href);
+        } else {
+          window.location.assign(whatsappUrl.href);
+        }
+      })
+      .catch(() => {
+        formStatus.textContent = "We couldn't save your enquiry to the sheet. WhatsApp will still open so you can send it to the team.";
+        submitButton.disabled = false;
+        if (whatsappWindow && !whatsappWindow.closed) {
+          whatsappWindow.location.replace(whatsappUrl.href);
+        } else {
+          window.location.assign(whatsappUrl.href);
+        }
+      })
+      .finally(() => window.clearTimeout(timeout));
   });
 }
 

@@ -247,6 +247,7 @@ h1 { max-width: 40rem; margin-bottom: 1.25rem; font-size: clamp(1.875rem, 5.2vw,
 .field-row textarea { min-height: 112px; resize: vertical; }
 .field-row input::placeholder, .field-row textarea::placeholder { color: #68788a; opacity: 1; }
 .field-error { min-height: 0; color: #8d2d27; font-size: 1rem; }
+.form-honeypot { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; clip-path: inset(50%) !important; border: 0 !important; }
 .form-submit { width: 100%; min-height: 3.25rem; border: 0; }
 .privacy-note { margin: .6875rem 0 0; color: #576579; font-size: 1rem; line-height: 1.5; }
 .form-status { margin: .5625rem 0 0; color: #5b6878; font-size: 1rem; }
