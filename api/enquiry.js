@@ -65,6 +65,9 @@ module.exports = async function enquiryHandler(req, res) {
     });
     const result = await upstream.json().catch(() => ({}));
     if (!upstream.ok || result.ok !== true) {
+      // Keep diagnostics limited to the receiver's fixed validation/error text.
+      // Never log enquiry fields or the shared secret.
+      console.error("Google Sheets receiver rejected enquiry:", upstream.status, result.error || "No receiver error returned.");
       return res.status(502).json({ ok: false, error: "The enquiry sheet could not save this message." });
     }
     return res.status(200).json({ ok: true });
